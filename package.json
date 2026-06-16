@@ -1,0 +1,17 @@
+{
+  "name": "pdf-compressor",
+  "version": "1.0.0",
+  "description": "Client-side WASM PDF Compressor",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "wasm",
+    "pdf",
+    "compressor"
+  ],
+  "author": "",
+  "license": "ISC"
+}

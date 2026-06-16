@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="A premium, completely client-side serverless PDF compression tool powered by WebAssembly (WASM) and multi-threaded Web Workers. Support for high-throughput Parallel Batch Processing.">
+  <title>AeroCompress | High-Performance Client-Side PDF Compressor</title>
+  
+  <!-- Modern typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="index.css">
+</head>
+<body>
+  <div class="glow-bg"></div>
+  
+  <main class="app-container">
+    <header class="app-header">
+      <div class="logo-wrapper">
+        <span class="logo-icon">⚡</span>
+        <h1>AeroCompress</h1>
+      </div>
+      <p class="subtitle">Secure, fast, and 100% client-side PDF optimization powered by WASM</p>
+    </header>
+
+    <section class="glass-card main-card">
+      <!-- Drag & Drop Zone (Supports multiple files) -->
+      <div id="dropzone" class="dropzone">
+        <input type="file" id="file-input" accept="application/pdf" style="display: none;" multiple>
+        <div class="dropzone-content">
+          <div class="dropzone-icon">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <h3>Drag & Drop your PDFs here</h3>
+          <p>or click to browse multiple files from your device</p>
+          <span class="file-limit">Max file size: 150MB per file</span>
+        </div>
+      </div>
+
+      <!-- Compression Options / Profile Configuration -->
+      <div class="config-panel">
+        <h4 class="section-title">Compression Profile</h4>
+        <div class="quality-grid">
+          <label class="quality-card active">
+            <input type="radio" name="compression-quality" value="screen" checked>
+            <div class="quality-card-content">
+              <span class="quality-badge max-savings">Max Savings</span>
+              <span class="quality-title">Screen (72 DPI)</span>
+              <span class="quality-desc">Ideal for mobile devices and emails. Heavy downsampling.</span>
+            </div>
+          </label>
+          
+          <label class="quality-card">
+            <input type="radio" name="compression-quality" value="ebook">
+            <div class="quality-card-content">
+              <span class="quality-badge recommended">Recommended</span>
+              <span class="quality-title">eBook (150 DPI)</span>
+              <span class="quality-desc">High quality text & images suited for standard desktop reading.</span>
+            </div>
+          </label>
+
+          <label class="quality-card">
+            <input type="radio" name="compression-quality" value="print">
+            <div class="quality-card-content">
+              <span class="quality-badge print-quality">High Res</span>
+              <span class="quality-title">Print (300 DPI)</span>
+              <span class="quality-desc">Preserves maximum image and text details. Light compression.</span>
+            </div>
+          </label>
+        </div>
+      </div>
+
+      <!-- Parallel Visual Queue List Container -->
+      <div id="queue-panel" class="queue-panel hidden">
+        <div class="queue-header">
+          <h4 class="section-title">Processing Queue</h4>
+          <button id="clear-completed-btn" class="btn-clear hidden">Clear Completed</button>
+        </div>
+        <div id="queue-list" class="queue-list">
+          <!-- Dynamic queue rows are injected here -->
+        </div>
+      </div>
+    </section>
+
+    <footer class="app-footer">
+      <p>🔒 <strong>Privacy Guard:</strong> Your files never leave your device. All compression runs locally in your browser sandbox using WebAssembly.</p>
+    </footer>
+  </main>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>
