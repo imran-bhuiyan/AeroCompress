@@ -5,10 +5,13 @@ const qualityCards = document.querySelectorAll('.quality-card');
 const queuePanel = document.getElementById('queue-panel');
 const queueList = document.getElementById('queue-list');
 const clearCompletedBtn = document.getElementById('clear-completed-btn');
+const startCompressionBtn = document.getElementById('start-compression-btn');
 
 // State Variables
 let selectedQuality = 'screen';
 const activeObjectURLs = new Set();
+const stagedFiles = new Map(); // Global staged files cache: [fileId] -> { file, buffer }
+let activeCompressionsCount = 0; // Track running compression jobs
 
 // Hard client-side size threshold to prevent 32-bit WASM space crash (150MB limit)
 const MAX_PAYLOAD_LIMIT_BYTES = 150 * 1024 * 1024; 
@@ -19,6 +22,7 @@ function init() {
   setupDragAndDrop();
   setupClickTrigger();
   setupClearCompletedAction();
+  setupStartCompressionAction();
 }
 
 // Compression Profile Selector UI Action
@@ -92,6 +96,8 @@ function setupClearCompletedAction() {
         activeObjectURLs.delete(downloadBtn.href);
       }
       row.remove();
+      // Remove from global cache Map
+      stagedFiles.delete(row.id);
     });
     
     // Toggle overall queue panel display if empty
@@ -99,6 +105,75 @@ function setupClearCompletedAction() {
       queuePanel.classList.add('hidden');
       clearCompletedBtn.classList.add('hidden');
     }
+    
+    updateStartButtonState();
+  });
+}
+
+// Wire up start button callback for staged optimization execution
+function setupStartCompressionAction() {
+  startCompressionBtn.addEventListener('click', () => {
+    if (stagedFiles.size === 0) {
+      alert('No files currently staged in queue. Drop or select PDF files first.');
+      return;
+    }
+
+    activeCompressionsCount = stagedFiles.size;
+    startCompressionBtn.disabled = true;
+    startCompressionBtn.textContent = 'Compressing...';
+
+    // Map chosen compression profile to DPI
+    let targetDpi = 150;
+    if (selectedQuality === 'screen') {
+      targetDpi = 72;
+    } else if (selectedQuality === 'ebook') {
+      targetDpi = 150;
+    } else if (selectedQuality === 'print') {
+      targetDpi = 300;
+    }
+
+    console.log(`[AeroCompress] Triggering optimization for ${stagedFiles.size} staged document(s) at ${targetDpi} DPI.`);
+
+    // Loop staged map entries
+    stagedFiles.forEach((item, fileId) => {
+      // Fetch visual row container and reset state in case of re-runs
+      const queueItem = document.getElementById(fileId);
+      if (!queueItem) return;
+
+      // Reset row styles, indicators and download button holders
+      queueItem.className = 'queue-item';
+      
+      const statusBadge = document.getElementById(`${fileId}-status`);
+      const progressBar = document.getElementById(`${fileId}-progress-bar`);
+      const arrowNode = document.getElementById(`${fileId}-arrow`);
+      const compSizeNode = document.getElementById(`${fileId}-comp-size`);
+      const savingsNode = document.getElementById(`${fileId}-savings`);
+      const actionsContainer = document.getElementById(`${fileId}-actions`);
+      const origSizeNode = document.getElementById(`${fileId}-orig-size`);
+
+      statusBadge.textContent = 'Queued';
+      progressBar.style.width = '0%';
+      arrowNode.classList.add('hidden');
+      
+      compSizeNode.textContent = '--';
+      compSizeNode.classList.add('hidden');
+      
+      savingsNode.textContent = '--';
+      savingsNode.classList.add('hidden');
+      
+      origSizeNode.textContent = formatBytes(item.file.size, 2);
+
+      // Clean up previous links if any
+      const existingBtn = actionsContainer.querySelector('.row-download-btn');
+      if (existingBtn && existingBtn.href) {
+        URL.revokeObjectURL(existingBtn.href);
+        activeObjectURLs.delete(existingBtn.href);
+      }
+      actionsContainer.innerHTML = '';
+
+      // Fire off worker thread
+      runCompression(fileId, item, targetDpi);
+    });
   });
 }
 
@@ -109,6 +184,14 @@ function handleFileSelection(fileList) {
 
   // Reveal the processing queue container
   queuePanel.classList.remove('hidden');
+  startCompressionBtn.classList.remove('hidden');
+  
+  const count = stagedFiles.size;
+  if (count === 1) {
+    startCompressionBtn.textContent = 'Compress 1 File';
+  } else {
+    startCompressionBtn.textContent = `Compress ${count} Files`;
+  }
 
   files.forEach(file => {
     // Basic file checks
@@ -122,9 +205,25 @@ function handleFileSelection(fileList) {
       return;
     }
 
-    // Begin dynamic row setup and concurrency worker spawn
+    // Append to DOM queue in a staged state
     addFileToQueue(file);
   });
+}
+
+// Update start compression button dynamic count and visibility
+function updateStartButtonState() {
+  if (startCompressionBtn.disabled) return;
+  const count = stagedFiles.size;
+  if (count === 0) {
+    startCompressionBtn.classList.add('hidden');
+  } else {
+    startCompressionBtn.classList.remove('hidden');
+    if (count === 1) {
+      startCompressionBtn.textContent = 'Compress 1 File';
+    } else {
+      startCompressionBtn.textContent = `Compress ${count} Files`;
+    }
+  }
 }
 
 // Batch Input & Concurrency Pool dynamic setup
@@ -139,15 +238,15 @@ function addFileToQueue(file) {
   queueItem.innerHTML = `
     <div class="row-header">
       <span class="row-filename" title="${file.name}">${file.name}</span>
-      <span class="row-status-badge" id="${fileId}-status">Queued</span>
+      <span class="row-status-badge" id="${fileId}-status">Staging...</span>
     </div>
     <div class="row-progress-container">
-      <div class="row-progress-bar" id="${fileId}-progress-bar" style="width: 0%"></div>
+      <div class="row-progress-bar" id="${fileId}-progress-bar" style="width: 5%"></div>
     </div>
     <div class="row-footer">
       <div class="comparison-matrix">
         <span class="matrix-label">Original:</span>
-        <span class="matrix-val">${formatBytes(file.size)}</span>
+        <span class="matrix-val" id="${fileId}-orig-size">${formatBytes(file.size)}</span>
         <span class="matrix-arrow hidden" id="${fileId}-arrow">→</span>
         <span class="matrix-val hidden" id="${fileId}-comp-size">--</span>
         <span class="matrix-savings hidden" id="${fileId}-savings">--</span>
@@ -159,7 +258,27 @@ function addFileToQueue(file) {
   `;
   queueList.appendChild(queueItem);
 
-  // Dynamic elements selection
+  const statusBadge = document.getElementById(`${fileId}-status`);
+  const progressBar = document.getElementById(`${fileId}-progress-bar`);
+
+  // Read array buffer asynchronously and cache it in the staged Map
+  file.arrayBuffer().then(buffer => {
+    stagedFiles.set(fileId, { file, buffer });
+    statusBadge.textContent = 'Staged';
+    progressBar.style.width = '0%';
+    console.log(`[AeroCompress] Staged: "${file.name}" in execution map.`);
+    updateStartButtonState();
+  }).catch(err => {
+    console.error(`[AeroCompress] Ingress staging failed for ${file.name}:`, err);
+    statusBadge.textContent = 'Stage Fail';
+    progressBar.style.width = '100%';
+    queueItem.classList.add('error-row');
+  });
+}
+
+// Spawn isolated dynamic Worker instance to process files in parallel
+function runCompression(fileId, item, targetDpi) {
+  const queueItem = document.getElementById(fileId);
   const statusBadge = document.getElementById(`${fileId}-status`);
   const progressBar = document.getElementById(`${fileId}-progress-bar`);
   const arrowNode = document.getElementById(`${fileId}-arrow`);
@@ -167,21 +286,9 @@ function addFileToQueue(file) {
   const savingsNode = document.getElementById(`${fileId}-savings`);
   const actionsContainer = document.getElementById(`${fileId}-actions`);
 
-  // Map chosen compression profile to DPI
-  let targetDpi = 150;
-  if (selectedQuality === 'screen') {
-    targetDpi = 72;
-  } else if (selectedQuality === 'ebook') {
-    targetDpi = 150;
-  } else if (selectedQuality === 'print') {
-    targetDpi = 300;
-  }
-
-  // 1. Spawning dynamic Worker instance to process this file in parallel
-  console.log(`[AeroCompress] Spawning Worker instance for file ID: ${fileId} ("${file.name}")`);
+  console.log(`[AeroCompress] Initializing worker thread pool for staged ID: ${fileId}`);
   const worker = new Worker('worker.js');
 
-  // 2. Attach thread egress event triggers
   worker.onmessage = function(event) {
     const response = event.data;
 
@@ -191,37 +298,39 @@ function addFileToQueue(file) {
       progressBar.style.width = `${response.percent}%`;
     } 
     else if (response.status === 'SUCCESS') {
-      console.log(`[AeroCompress] Worker Success for ${fileId} (${file.name})`);
+      console.log(`[AeroCompress] Worker pipeline success for staged item: ${item.file.name}`);
       
       // Zero-copy binary buffer handoff from thread response
       const compressedBuffer = response.payload;
       const compressedSize = compressedBuffer.byteLength;
 
-      // Unlink file row state configurations
+      // Update row indicators
       queueItem.classList.add('complete-row');
       statusBadge.textContent = 'Complete';
       progressBar.style.width = '100%';
 
-      // Calculate exact savings percentage: ((Original - Compressed) / Original) * 100
-      let savingsPct = 0;
-      if (compressedSize < file.size) {
-        savingsPct = Math.round(((file.size - compressedSize) / file.size) * 100);
-      }
+      // Calculate formatting metrics
+      const formattedOriginalSize = formatBytes(item.file.size, 2);
+      const formattedCompressedSize = formatBytes(compressedSize, 2);
+      const reduction = (100 - (compressedSize / item.file.size * 100)).toFixed(1);
       
-      // Update Side-by-Side Comparison Matrix
+      const origSizeNode = document.getElementById(`${fileId}-orig-size`);
+      if (origSizeNode) {
+        origSizeNode.textContent = formattedOriginalSize;
+      }
       arrowNode.classList.remove('hidden');
-      compSizeNode.textContent = formatBytes(compressedSize);
+      compSizeNode.textContent = formattedCompressedSize;
       compSizeNode.classList.remove('hidden');
       
-      savingsNode.textContent = `${savingsPct}% Saved`;
+      savingsNode.textContent = `${reduction}% Saved`;
       savingsNode.classList.remove('hidden');
 
       // Create compressed Blob
       const blob = new Blob([compressedBuffer], { type: 'application/pdf' });
 
       // Extract base filename and append _compressed.pdf
-      const dotIndex = file.name.lastIndexOf('.');
-      const baseName = dotIndex !== -1 ? file.name.substring(0, dotIndex) : file.name;
+      const dotIndex = item.file.name.lastIndexOf('.');
+      const baseName = dotIndex !== -1 ? item.file.name.substring(0, dotIndex) : item.file.name;
       const downloadName = `${baseName}_compressed.pdf`;
 
       const saveBtn = document.createElement('button');
@@ -243,11 +352,18 @@ function addFileToQueue(file) {
       worker.terminate();
       console.log(`[AeroCompress] Terminated Worker for ${fileId}. Thread pool freed.`);
       
-      // Show clear completed button
+      // Reveal clear completed button
       clearCompletedBtn.classList.remove('hidden');
+
+      activeCompressionsCount--;
+      if (activeCompressionsCount <= 0) {
+        activeCompressionsCount = 0;
+        startCompressionBtn.disabled = false;
+        updateStartButtonState();
+      }
     } 
     else if (response.status === 'ERROR') {
-      console.error(`[AeroCompress] Worker execution fault on file ${file.name}:`, response.message);
+      console.error(`[AeroCompress] Worker execution error on ${item.file.name}:`, response.message);
       
       queueItem.classList.add('error-row');
       statusBadge.textContent = 'Failed';
@@ -256,37 +372,47 @@ function addFileToQueue(file) {
       // Cleanly terminate thread pool link
       worker.terminate();
       clearCompletedBtn.classList.remove('hidden');
+
+      activeCompressionsCount--;
+      if (activeCompressionsCount <= 0) {
+        activeCompressionsCount = 0;
+        startCompressionBtn.disabled = false;
+        updateStartButtonState();
+      }
     }
   };
 
   worker.onerror = function(err) {
-    console.error(`[AeroCompress] Dynamic thread script error for ${file.name}:`, err);
+    console.error(`[AeroCompress] Dynamic thread script error for ${item.file.name}:`, err);
     queueItem.classList.add('error-row');
-    statusBadge.textContent = 'Thread Error';
+    statusBadge.textContent = 'Failed';
     progressBar.style.width = '100%';
     
     worker.terminate();
     clearCompletedBtn.classList.remove('hidden');
+
+    activeCompressionsCount--;
+    if (activeCompressionsCount <= 0) {
+      activeCompressionsCount = 0;
+      startCompressionBtn.disabled = false;
+      updateStartButtonState();
+    }
   };
 
-  // Convert File object to ArrayBuffer and perform zero-copy message posting
-  file.arrayBuffer().then(buffer => {
-    statusBadge.textContent = 'Ingesting data...';
-    progressBar.style.width = '5%';
+  // Convert File object buffer copy to prevent detaching master copy in the cache Map
+  // Slicing the master arraybuffer creates a detached clone, preserving original buffer memory
+  const bufferCopy = item.buffer.slice(0);
+  
+  statusBadge.textContent = 'Queued';
+  progressBar.style.width = '5%';
 
-    // Handoff ownership to worker sandbox thread using transfer list [buffer]
-    worker.postMessage({
-      fileBuffer: buffer,
-      targetDpi: targetDpi
-    }, [buffer]);
+  // Transfer cloned copy of buffer
+  worker.postMessage({
+    fileBuffer: bufferCopy,
+    targetDpi: targetDpi
+  }, [bufferCopy]);
 
-    // Verify buffer is successfully detached (byteLength should be 0)
-    console.log(`[AeroCompress] Verification: local buffer detached. byteLength: ${buffer.byteLength}`);
-  }).catch(err => {
-    console.error(`[AeroCompress] Buffer conversion exception on ${file.name}:`, err);
-    statusBadge.textContent = 'Read Fault';
-    worker.terminate();
-  });
+  console.log(`[AeroCompress] Dispatched sliced buffer copy of ${bufferCopy.byteLength} bytes to worker thread.`);
 }
 
 // Utility: Byte formatting helper
@@ -296,7 +422,7 @@ function formatBytes(bytes, decimals = 2) {
   const dm = decimals < 0 ? 0 : decimals;
   const sizes = ['Bytes', 'KB', 'MB', 'GB'];
   const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+  return (bytes / Math.pow(k, i)).toFixed(dm) + ' ' + sizes[i];
 }
 
 // File System Access API Save Dialog helper with fallback

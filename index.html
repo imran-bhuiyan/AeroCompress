@@ -52,7 +52,7 @@
             <div class="quality-card-content">
               <span class="quality-badge max-savings">Max Savings</span>
               <span class="quality-title">Screen (72 DPI)</span>
-              <span class="quality-desc">Ideal for mobile devices and emails. Heavy downsampling.</span>
+              <span class="quality-desc">Low Quality (72 dpi) - Max Compression</span>
             </div>
           </label>
           
@@ -61,7 +61,7 @@
             <div class="quality-card-content">
               <span class="quality-badge recommended">Recommended</span>
               <span class="quality-title">eBook (150 DPI)</span>
-              <span class="quality-desc">High quality text & images suited for standard desktop reading.</span>
+              <span class="quality-desc">Medium Quality (150 dpi) - Good for screen reading</span>
             </div>
           </label>
 
@@ -70,9 +70,8 @@
             <div class="quality-card-content">
               <span class="quality-badge print-quality">High Res</span>
               <span class="quality-title">Print (300 DPI)</span>
-              <span class="quality-desc">Preserves maximum image and text details. Light compression.</span>
+              <span class="quality-desc">High Quality (300 dpi) - Good for printing</span>
             </div>
-          </label>
         </div>
       </div>
 
@@ -80,7 +79,10 @@
       <div id="queue-panel" class="queue-panel hidden">
         <div class="queue-header">
           <h4 class="section-title">Processing Queue</h4>
-          <button id="clear-completed-btn" class="btn-clear hidden">Clear Completed</button>
+          <div class="queue-header-actions">
+            <button id="start-compression-btn" class="hidden">Compress Queue</button>
+            <button id="clear-completed-btn" class="btn-clear hidden">Clear Completed</button>
+          </div>
         </div>
         <div id="queue-list" class="queue-list">
           <!-- Dynamic queue rows are injected here -->
